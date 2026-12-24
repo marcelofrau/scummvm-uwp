@@ -1,4 +1,4 @@
-# ScummVM UWP Launcher 2026.3.1.x
+# ScummVM UWP Launcher 2026.4.1.x
 
 **The classic adventure engine, on Xbox and Windows.**
 
@@ -8,54 +8,44 @@ and the Fate of Atlantis, Broken Sword, Simon the Sorcerer, the Kyrandia
 trilogy and many more — right on your Xbox console or Windows machine, with
 full gamepad support.
 
-ScummVM UWP Launcher exposes ScummVM's own launcher GUI and full options,
-powered by RetroArch underneath. Uses an installed RetroArch when present;
-falls back to a bundled shell otherwise.
+ScummVM UWP Launcher is a **single standalone UWP app** with its own libretro
+frontend (SDL2 + Mesa OpenGL/D3D12 + XAudio2) loading the official ScummVM
+libretro core directly — no RetroArch dependency, no protocol handoff, and full
+coexistence with any existing RetroArch installation on your Xbox.
 
 ## What's New
 
-- **Uses your RetroArch when installed** — the launcher hands off to a real
-  RetroArch on the console when it's present, so you keep every RetroArch
-  feature and update (core updater, cloud saves, achievements, …).
-- **Bundled fallback shell** — no RetroArch installed? The launcher runs the
-  same official ScummVM libretro core inside a hidden RetroArch UWP shell; no
-  separate RetroArch installation needed.
-- **Official ScummVM core** — the libretro core maintained by the ScummVM team
-  itself; every engine fix and update arrives for free.
-- **Gamepad-first UX** — every menu and game is fully playable with the Xbox
-  controller (see Controls below).
-- **First-run bootstrap** — the launcher unpacks the datafiles + patched
-  themes automatically on first launch, no manual setup.
-- **Clean quit to dashboard** — exit returns straight to the Xbox dashboard;
-  no RetroArch menus, no OSD toast, no stray menu on core shutdown.
-- **Pre-configured RetroArch config** — RGUI menu, D3D11 video driver, log to
-  file, correct system directory, and forced options that keep the shutdown
-  path crash-free (no dummy-core menu, no OSD, no stale shaders).
-- **Bundled game data** — `scummvm.zip` datafiles with the **ScummVM Remastered
-  theme** and orange `#CC6701` branding.
-- **Game Options fixed** — the "Misc" tab crash caused by theme version skew is
-  resolved.
+- **ScummVM `2026.4.1git` core (buildbot nightly 2026-12-24)** — updated from
+  `2026.3.1git` to the latest ScummVM 2026.4.x upstream codebase, bringing new
+  engines, game support and bugfixes.
+- **Updated datafiles & themes (`scummvm.zip`)** — refreshed from the matching
+  2026-12-23 buildbot bundle (`hollywood.dat`, `igor.tbl`, updated EMI/Grim/WME
+  shaders and all themes including `GameOptions_Misc`).
+- **Standalone single-app frontend** — loads `scummvm_libretro.dll` directly
+  with hardware-accelerated OpenGL rendering via Mesa D3D12, XAudio2 audio and
+  Xbox gamepad support.
+- **Xbox tile launch hardened** — launches reliably directly from the Xbox
+  dashboard tile (not just debugger F5), with automatic version-gated
+  re-staging of `LocalState\system` on upgrades.
+- **Gamepad-first UX** — every menu and game is playable with the Xbox
+  controller (Left Stick / D-Pad cursor, LB/RB mouse clicks, RT fine control,
+  Select virtual keyboard, Start ScummVM GUI).
+- **Clean quit to dashboard** — exiting ScummVM returns straight to the Xbox
+  dashboard.
 - **Automatic version sync** — app version tracks the shipped core's
-  `display_version` on every build.
-- **Self-signed CI pipeline** — tag `v*` triggers a GitHub Actions build,
-  packages the `.appx` and publishes this release.
-- **Full controls reference** — see `docs/CONTROLS.md` in the repository.
+  `display_version` (`2026.4.1.<build>`).
 
 ## Installation
 
-1. Download `scummvm-uwp_2026.3.1.x_x64.zip`.
+1. Download `scummvm-uwp_2026.4.1.x_x64.zip`.
 2. Extract it.
-3. Install the `.appx`:
+3. Install the `.msix` / `.appx`:
    - **Windows** — sideloading requires Developer Mode
      (Settings → Privacy & security → For developers).
    - **Xbox** — enable Developer Mode + Device Portal, then install through
-     the portal (upload the `.appx` in **Apps** → **Add** → **Deploy**).
-4. Launch **ScummVM UWP Launcher**, wait for the first-run setup, add your game
-   folder and play.
-
-If you want to use your own RetroArch instead of the bundled shell, install
-the ScummVM core inside RetroArch via its core downloader — the launcher will
-pick it up automatically.
+     the portal (upload the package in **Apps** → **Add** → **Deploy**).
+4. Launch **ScummVM UWP Launcher** from the tile, wait for the automatic
+   datafiles staging, add your game folder and play.
 
 ## Controls (quick reference)
 
@@ -72,8 +62,7 @@ pick it up automatically.
 | **Select** | Virtual keyboard |
 | **Start** | ScummVM launcher / GUI |
 
-A USB keyboard and mouse work too, with the standard ScummVM desktop
-bindings. Full reference and cursor options: [docs/CONTROLS.md](docs/CONTROLS.md).
+Full reference and cursor options: [docs/CONTROLS.md](docs/CONTROLS.md).
 
 ## Requirements
 
@@ -83,17 +72,14 @@ bindings. Full reference and cursor options: [docs/CONTROLS.md](docs/CONTROLS.md
 ## Notes & Limitations
 
 - **x64 only** — ARM/ARM64/x86 not supported (Xbox Series is x64).
-- Save / state via ScummVM's own save system; RetroArch save states and
-  rewind are not supported by the core.
-- The app coexists with a real RetroArch install on the same Xbox — when
-  present, the launcher uses it via the standard `retroarch:` protocol (the
-  ScummVM core must be installed inside it); otherwise it falls back to its
-  bundled shell. It never registers or overrides the `retroarch:` protocol
-  itself.
+- Save / load via ScummVM's own save system (persisted in `LocalState\saves`).
+- Fully coexists with a real RetroArch install on the same Xbox (separate
+  package identity and `LocalState`, no protocol registration).
+- Physical USB mouse support on Xbox is currently paused / experimental (see
+  `docs/DISCOVERIES.md` §21).
 
 ## Links
 
 - [ScummVM](https://www.scummvm.org/)
 - [ScummVM core docs (libretro)](https://docs.libretro.com/library/scummvm/)
-- [RetroArch UWP shell](https://github.com/XboxEmulationHub/RetroArch)
 - [Source & issues](https://github.com/marcelofrau/scummvm-uwp)

@@ -186,6 +186,18 @@ static struct {
 
     std::atomic<bool> joypadState[16]{};
     std::atomic<int16_t> analogState[4]{};
+
+    // Physical mouse: UI thread events accumulate into pending*, poll_cb
+    // snapshots into frame* for the core's RETRO_DEVICE_MOUSE queries.
+    std::atomic<int32_t> pendingMouseX{ 0 };
+    std::atomic<int32_t> pendingMouseY{ 0 };
+    std::atomic<int32_t> frameMouseX{ 0 };
+    std::atomic<int32_t> frameMouseY{ 0 };
+    std::atomic<int32_t> pendingWheel{ 0 };
+    std::atomic<int32_t> frameWheel{ 0 };
+    std::atomic<bool> mouseLeft{ false };
+    std::atomic<bool> mouseRight{ false };
+    std::atomic<bool> mouseMiddle{ false };
 } g_core;
 
 // Forward decl for get_proc_address (needs to be free function, not lambda)
@@ -339,6 +351,13 @@ static bool retro_env(unsigned cmd, void* data)
         auto var = (retro_variable*)data;
         if (!var || !var->key) return false;
         std::string key = var->key;
+        // Physical mouse bridge feeds RETRO_DEVICE_MOUSE; core default
+        // "cursor" ignores it (RetroPad only).
+        if (key == "scummvm_pointer_device") {
+            var->value = "mouse";
+            spdlog::info("[sdl] GET_VARIABLE {} = mouse (physical mouse bridge)", key);
+            return true;
+        }
         // Check stored core options first
         auto it = g_coreOptions.find(key);
         if (it != g_coreOptions.end()) {
@@ -559,7 +578,39 @@ static size_t retro_audio_batch_cb(const int16_t* data, size_t frames)
 }
 
 // ─── Input ──────────────────────────────────────────────────────────────
+// Called from main.cpp (/ZW) CoreWindow/MouseDevice event bridge on UI thread.
+extern "C" void MouseInput_SetDelta(int dx, int dy)
+{
+    if (dx) g_core.pendingMouseX.fetch_add(dx);
+    if (dy) g_core.pendingMouseY.fetch_add(dy);
+}
+
+extern "C" void MouseInput_SetButton(unsigned btn, int down)
+{
+    switch (btn)
+    {
+    case 0: g_core.mouseLeft.store(down != 0); break;
+    case 1: g_core.mouseRight.store(down != 0); break;
+    case 2: g_core.mouseMiddle.store(down != 0); break;
+    }
+}
+
+extern "C" void MouseInput_SetWheel(int delta)
+{
+    g_core.pendingWheel.fetch_add(delta);
+}
+
 static void retro_input_poll_cb() {
+    g_core.frameMouseX.store(g_core.pendingMouseX.exchange(0));
+    g_core.frameMouseY.store(g_core.pendingMouseY.exchange(0));
+    g_core.frameWheel.store(g_core.pendingWheel.exchange(0));
+    static unsigned mouseFrames = 0;
+    int mx = g_core.frameMouseX.load(), my = g_core.frameMouseY.load();
+    if (mx || my) {
+        mouseFrames++;
+        if (mouseFrames <= 5 || (mouseFrames % 300) == 0)
+            spdlog::info("[mouse] core frame delta #{} x={} y={}", mouseFrames, mx, my);
+    }
 }
 
 static int16_t retro_input_state_cb(unsigned port, unsigned device, unsigned index, unsigned id)
@@ -575,6 +626,24 @@ static int16_t retro_input_state_cb(unsigned port, unsigned device, unsigned ind
         if (id < 16)
             return g_core.joypadState[id].load() ? 1 : 0;
         return 0;
+    }
+    if (device == RETRO_DEVICE_MOUSE) {
+        static bool seenId[32] = {};
+        if (id < 32 && !seenId[id]) {
+            seenId[id] = true;
+            spdlog::info("[mouse] core queried MOUSE id={}", id);
+        }
+        switch (id)
+        {
+        case RETRO_DEVICE_ID_MOUSE_X: return (int16_t)g_core.frameMouseX.load();
+        case RETRO_DEVICE_ID_MOUSE_Y: return (int16_t)g_core.frameMouseY.load();
+        case RETRO_DEVICE_ID_MOUSE_LEFT: return g_core.mouseLeft.load() ? 1 : 0;
+        case RETRO_DEVICE_ID_MOUSE_RIGHT: return g_core.mouseRight.load() ? 1 : 0;
+        case RETRO_DEVICE_ID_MOUSE_MIDDLE: return g_core.mouseMiddle.load() ? 1 : 0;
+        case RETRO_DEVICE_ID_MOUSE_WHEELUP: return g_core.frameWheel.load() > 0 ? 1 : 0;
+        case RETRO_DEVICE_ID_MOUSE_WHEELDOWN: return g_core.frameWheel.load() < 0 ? 1 : 0;
+        default: return 0;
+        }
     }
     return 0;
 }
@@ -618,6 +687,7 @@ static void AudioPullThread()
 extern "C" bool Bootstrap_Run();
 extern "C" void WinRT_ActivateWindow();
 extern "C" void WinRT_LogMemory(const char* tag);
+extern "C" void WinRT_InitMouseInput();
 
 // Non-GL boot work: data staging (zip extraction on every new version), data
 // paths and the ~125 MB core DLL load. Runs on a worker thread so the UI
@@ -712,6 +782,8 @@ extern "C" int sdl_main(int argc, char* argv[])
     // Activate the window immediately (SDL would only do it on the first
     // event pump, after the whole boot).
     WinRT_ActivateWindow();
+    // CoreWindow pointer + MouseDevice raw-delta events on this UI thread.
+    WinRT_InitMouseInput();
 
     auto bootFuture = std::async(std::launch::async, BootWorker);
     BootTrace(L"boot worker launched");

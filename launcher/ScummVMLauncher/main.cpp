@@ -6,6 +6,9 @@
 #include <appmodel.h>
 #pragma comment(lib, "onecoreuap.lib")
 
+#include <windows.ui.core.h>
+#include <windows.devices.input.h>
+
 using namespace Windows::ApplicationModel::Core;
 using namespace scummvm_uwp;
 
@@ -60,6 +63,225 @@ extern "C" void WinRT_LogMemory(const char* tag)
     catch (...)
     {
         spdlog::warn("[mem] {} MemoryManager unavailable", tag ? tag : "?");
+    }
+}
+
+// Implemented in SdlMain.cpp (no /ZW): feed the libretro core.
+extern "C" void MouseInput_SetDelta(int dx, int dy);
+extern "C" void MouseInput_SetButton(unsigned btn, int down);
+extern "C" void MouseInput_SetWheel(int delta);
+
+// Physical mouse bridge. CoreWindow pointer events deliver buttons/wheel and
+// absolute position (fallback delta); MouseDevice delivers raw relative deltas
+// (no screen-edge clamp). On Xbox the shell only delivers these under a
+// mouse-allowlisted identity (Microsoft Edge spoof, see docs/).
+ref class MouseInputSink sealed
+{
+public:
+    void Attach()
+    {
+        using Windows::UI::Core::CoreWindow;
+        using Windows::UI::Core::PointerEventArgs;
+        using Windows::Devices::Input::MouseDevice;
+        using Windows::Devices::Input::MouseEventArgs;
+        using Windows::Devices::Input::MouseCapabilities;
+        using Windows::Foundation::TypedEventHandler;
+
+        try
+        {
+            auto caps = ref new MouseCapabilities();
+            spdlog::info("[mouse] MousePresent={}", caps->MousePresent ? 1 : 0);
+        }
+        catch (Platform::Exception^ ex)
+        {
+            spdlog::warn("[mouse] MouseCapabilities failed hr=0x{:08X}", (unsigned)ex->HResult);
+        }
+
+        auto window = CoreWindow::GetForCurrentThread();
+        if (window)
+        {
+            window->PointerMoved += ref new TypedEventHandler<CoreWindow^, PointerEventArgs^>(
+                this, &MouseInputSink::OnPointerMoved);
+            window->PointerPressed += ref new TypedEventHandler<CoreWindow^, PointerEventArgs^>(
+                this, &MouseInputSink::OnPointerPressed);
+            window->PointerReleased += ref new TypedEventHandler<CoreWindow^, PointerEventArgs^>(
+                this, &MouseInputSink::OnPointerReleased);
+            window->PointerWheelChanged += ref new TypedEventHandler<CoreWindow^, PointerEventArgs^>(
+                this, &MouseInputSink::OnPointerWheelChanged);
+            window->PointerEntered += ref new TypedEventHandler<CoreWindow^, PointerEventArgs^>(
+                this, &MouseInputSink::OnPointerEntered);
+            spdlog::info("[mouse] CoreWindow pointer handlers attached");
+        }
+        else
+        {
+            spdlog::warn("[mouse] CoreWindow::GetForCurrentThread returned null");
+        }
+
+        try
+        {
+            auto mouse = MouseDevice::GetForCurrentView();
+            if (mouse)
+            {
+                mouse->MouseMoved += ref new TypedEventHandler<MouseDevice^, MouseEventArgs^>(
+                    this, &MouseInputSink::OnRawMouseMoved);
+                spdlog::info("[mouse] MouseDevice raw handler attached");
+            }
+            else
+            {
+                spdlog::warn("[mouse] MouseDevice::GetForCurrentView returned null");
+            }
+        }
+        catch (Platform::Exception^ ex)
+        {
+            spdlog::warn("[mouse] MouseDevice unavailable hr=0x{:08X}", (unsigned)ex->HResult);
+        }
+        catch (...)
+        {
+            spdlog::warn("[mouse] MouseDevice unavailable (exception)");
+        }
+    }
+
+private:
+    void UpdateButtons(Windows::UI::Input::PointerPointProperties^ props)
+    {
+        bool left = props->IsLeftButtonPressed;
+        bool right = props->IsRightButtonPressed;
+        bool middle = props->IsMiddleButtonPressed;
+        if (left != _left)
+        {
+            _left = left;
+            spdlog::info("[mouse] button L {}", left ? "down" : "up");
+            MouseInput_SetButton(0, left ? 1 : 0);
+        }
+        if (right != _right)
+        {
+            _right = right;
+            spdlog::info("[mouse] button R {}", right ? "down" : "up");
+            MouseInput_SetButton(1, right ? 1 : 0);
+        }
+        if (middle != _middle)
+        {
+            _middle = middle;
+            spdlog::info("[mouse] button M {}", middle ? "down" : "up");
+            MouseInput_SetButton(2, middle ? 1 : 0);
+        }
+    }
+
+    // MouseDevice raw delta path (preferred: no screen-edge clamp).
+    void OnRawMouseMoved(Windows::Devices::Input::MouseDevice^ sender,
+        Windows::Devices::Input::MouseEventArgs^ args)
+    {
+        int dx = args->MouseDelta.X;
+        int dy = args->MouseDelta.Y;
+        if (!_rawSeen)
+        {
+            _rawSeen = true;
+            spdlog::info("[mouse] raw first delta dx={} dy={}", dx, dy);
+        }
+        _rawCount++;
+        if ((_rawCount % 300) == 0)
+            spdlog::info("[mouse] raw events={} last dx={} dy={}", _rawCount, dx, dy);
+        if (dx || dy) MouseInput_SetDelta(dx, dy);
+    }
+
+    // Finger/touch click, and absolute-position fallback while raw is silent.
+    void OnPointerMoved(Windows::UI::Core::CoreWindow^ sender,
+        Windows::UI::Core::PointerEventArgs^ args)
+    {
+        auto pt = args->CurrentPoint;
+        UpdateButtons(pt->Properties);
+        auto pos = pt->Position;
+        _pointerCount++;
+        if (_pointerCount == 1)
+            spdlog::info("[mouse] first pointer event type={}",
+                (int)pt->PointerDevice->PointerDeviceType);
+        if (_pointerCount <= 3 || (_pointerCount % 300) == 0)
+            spdlog::info("[mouse] pointer moved #{} x={:.1f} y={:.1f} raw={}",
+                _pointerCount, pos.X, pos.Y, _rawSeen ? 1 : 0);
+        if (!_rawSeen)
+        {
+            if (_hasLastAbs)
+            {
+                int dx = (int)(pos.X - _lastAbsX);
+                int dy = (int)(pos.Y - _lastAbsY);
+                if (dx || dy) MouseInput_SetDelta(dx, dy);
+            }
+            _lastAbsX = pos.X;
+            _lastAbsY = pos.Y;
+            _hasLastAbs = true;
+        }
+    }
+
+    void OnPointerPressed(Windows::UI::Core::CoreWindow^ sender,
+        Windows::UI::Core::PointerEventArgs^ args)
+    {
+        UpdateButtons(args->CurrentPoint->Properties);
+    }
+
+    void OnPointerReleased(Windows::UI::Core::CoreWindow^ sender,
+        Windows::UI::Core::PointerEventArgs^ args)
+    {
+        UpdateButtons(args->CurrentPoint->Properties);
+    }
+
+    void OnPointerEntered(Windows::UI::Core::CoreWindow^ sender,
+        Windows::UI::Core::PointerEventArgs^ args)
+    {
+        auto pt = args->CurrentPoint;
+        spdlog::info("[mouse] pointer entered type={} x={:.1f} y={:.1f}",
+            (int)pt->PointerDevice->PointerDeviceType, pt->Position.X, pt->Position.Y);
+    }
+
+    void OnPointerWheelChanged(Windows::UI::Core::CoreWindow^ sender,
+        Windows::UI::Core::PointerEventArgs^ args)
+    {
+        auto props = args->CurrentPoint->Properties;
+        UpdateButtons(props);
+        int delta = props->MouseWheelDelta;
+        if (delta)
+        {
+            _wheelCount++;
+            if (_wheelCount <= 5 || (_wheelCount % 100) == 0)
+                spdlog::info("[mouse] wheel #{} delta={}", _wheelCount, delta);
+            MouseInput_SetWheel(delta > 0 ? 1 : -1);
+        }
+    }
+
+    bool _rawSeen = false;
+    bool _hasLastAbs = false;
+    bool _left = false, _right = false, _middle = false;
+    float _lastAbsX = 0.0f, _lastAbsY = 0.0f;
+    unsigned _rawCount = 0, _pointerCount = 0, _wheelCount = 0;
+};
+
+static MouseInputSink^ g_mouseSink = nullptr;
+
+extern "C" void WinRT_InitMouseInput()
+{
+    try
+    {
+        wchar_t pfn[256] = { 0 };
+        UINT32 pfnLen = 255;
+        if (GetPackageFamilyName(GetCurrentProcess(), &pfnLen, pfn) == ERROR_SUCCESS)
+            spdlog::info("[mouse] package PFN={}", spdlog::detail::utf8_from_wide(pfn).c_str());
+        else
+            spdlog::warn("[mouse] GetPackageFamilyName failed err={}", GetLastError());
+    }
+    catch (...) {}
+
+    try
+    {
+        if (!g_mouseSink)
+            g_mouseSink = ref new MouseInputSink();
+        g_mouseSink->Attach();
+    }
+    catch (Platform::Exception^ ex)
+    {
+        spdlog::warn("[mouse] init failed hr=0x{:08X}", (unsigned)ex->HResult);
+    }
+    catch (...)
+    {
+        spdlog::warn("[mouse] init failed (exception)");
     }
 }
 

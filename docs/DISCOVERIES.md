@@ -977,3 +977,90 @@ next tile run.
 
 **Also:** `.info` now carries a provenance header (source, retrieval date, byte
 size, reported version) — see the top of `cores/scummvm_libretro.info`.
+
+## 20. Core update: buildbot nightly 2026-12-24 (`2026.4.1git`) + datafiles refresh
+
+**What changed.**
+- `cores/scummvm_libretro.dll` updated from nightly 2026-10-19
+  (`fcbce3ae-2026.3.1git`, 137.296.896 bytes) to nightly **2026-12-24**
+  (`9ca99835-2026.4.1git`, **152.102.400 bytes**). Previous DLL backed up at
+  `cores-backup/scummvm_libretro.dll.bak-20261019` (gitignored).
+- Base version bumped from `2026.3.1` to **`2026.4.1`** → `tools/version.ps1`
+  bumped `version.txt`, `build_counter.txt` and `Package.appxmanifest` to
+  **`2026.4.1.161`**.
+- `system/scummvm.zip` updated to the matching libretro buildbot asset bundle
+  (`https://buildbot.libretro.com/assets/system/ScummVM.zip`, 2026-12-23,
+  80.011.584 bytes, sha256 `E9CD542B...AEE9`, 213 files).
+  - Verified layout matches `Bootstrap.cpp` (`scummvm/extra/...` +
+    `scummvm/theme/...`).
+  - Verified all three themes (`scummmodern.zip`, `scummclassic.zip`,
+    `scummremastered.zip`) already contain `GameOptions_Misc` upstream, so no
+    manual theme re-patching (`0001`) was needed.
+  - Added datafiles/shaders: `hollywood.dat`, `igor.tbl`, `emi_object.fragment`,
+    `grim_object.fragment`, `grim_sprite.vertex`, `wme_brightness_*`.
+  - Updated datafiles/themes: `grim-patch.lab`, `kyra.dat`, `mm.dat`,
+    `nancy.dat`, EMI/Grim/WME shaders, all 4 theme zips, `translations.dat`.
+- `extern/scummvm` reference checkout fast-forwarded to `origin/master`
+  (`38b68a118`, clean detached HEAD).
+- Core options verified in the new DLL: `scummvm_video_hw_acceleration`,
+  `scummvm_pointer_device`, `scummvm_browsing_mode`, mapper options and libco
+  1 MB stack headroom check (`Emulation stack at %u KB of %u KB`) all remain
+  present.
+- **Next verification:** build in VS2026 (`v145`), deploy to Xbox and validate
+  **from the tile** (re-stage of `LocalState\system` will trigger automatically
+  because the app version changed to `2026.4.1.161`).
+
+## 21. Physical mouse support on Xbox — investigation & PAUSED status (2026-12-24)
+
+**Status: PAUSED** by user decision to prioritize the ScummVM `2026.4.1git`
+core update first. Experimental code remains in the working tree (`main.cpp`,
+`SdlMain.cpp`, `scripts/package-edge-spoof.ps1`, `ScummVMLauncher.vcxproj`).
+
+**What was built in the experiment (2026-12-20):**
+- `main.cpp` (`MouseInputSink` + `WinRT_InitMouseInput()`): subscribes to
+  `CoreWindow` pointer events (`PointerMoved/Pressed/Released/WheelChanged/Entered`)
+  and `MouseDevice::GetForCurrentView()->MouseMoved` raw deltas, with `[mouse]`
+  diagnostic logging.
+- `SdlMain.cpp`: answers `GET_VARIABLE("scummvm_pointer_device")` with `"mouse"`
+  and serves `RETRO_DEVICE_MOUSE` (`X`, `Y`, `LEFT`, `RIGHT`, `MIDDLE`, wheel)
+  from atomic accumulators snapshotted in `retro_input_poll_cb()`.
+- `scripts/package-edge-spoof.ps1`: repacks an MSIX with
+  `Identity Name="Microsoft.MicrosoftEdge.ScummVM"` and Microsoft Publisher
+  string (`8wekyb3d8bbwe` suffix, self-signed `.cer`) to test Xbox's UWP mouse
+  allowlist without colliding with preinstalled Edge.
+
+**Findings from code & platform audit (why mouse did not work in tests):**
+1. **Core side is wired correctly:** string inspection of `scummvm_libretro.dll`
+   and `libretro-core.cpp`/`libretro-os-inputs.cpp` confirms
+   `scummvm_pointer_device = "mouse"` enables `RETRO_DEVICE_MOUSE` alongside
+   RetroPad.
+2. **VS2026 deploy bypasses the Edge spoof:** `launcher/ScummVMLauncher/Package.appxmanifest`
+   still uses `Name="ScummVMLauncher"` / `Publisher="CN=Marcelo Frau"`.
+   Deploying straight from VS2026 runs with normal identity, where Xbox OS
+   blocks physical USB mouse delivery to `CoreWindow` / `MouseDevice`.
+3. **Suffixed identity likely rejected by Xbox allowlist:** even when sideloading
+   `dist/edge-spoof/scummvm-uwp-edge-spoof.msix`, `Microsoft.MicrosoftEdge.ScummVM_8wekyb3d8bbwe`
+   is an invented name; Xbox's mouse allowlist typically checks exact PFNs
+   (and depends on cert trust and Dev Home `App` vs `Game` mode).
+4. **Known bugs in the experimental C++ bridge (fix before resuming):**
+   - `WinRT_InitMouseInput()` is called in `SdlMain.cpp` *before*
+     `SDL_Init(SDL_INIT_VIDEO)` and `SDL_CreateWindow()`; relative mouse mode
+     (`SDL_SetRelativeMouseMode(SDL_TRUE)` / `CoreWindow->PointerCursor = nullptr`)
+     is never set, and `SDL_PollEvent` ignores/does not log `SDL_MOUSE*` events.
+   - `OnPointerMoved` (`main.cpp`) truncates `(int)(pos.X - _lastAbsX)` while
+     unconditionally overwriting `_lastAbsX = pos.X`, dropping slow/subpixel
+     movements.
+   - `MouseInput_SetButton` (`SdlMain.cpp`) stores raw boolean state without a
+     per-frame latch, so fast clicks (press + release within one 16 ms pump)
+     are lost before `retro_run()`.
+   - `MOUSE_SUPPORT` preprocessor define in `.vcxproj` is unused.
+
+**How to resume later:**
+1. Pull `LocalState\scummvm-debug.log` from Xbox Device Portal and inspect all
+   `[mouse]` lines (`PFN`, `MousePresent`, handler attachment, `core queried
+   MOUSE`, any pointer/raw events) to confirm whether 0 events arrive from Xbox OS.
+2. Fix the 4 bridge bugs above.
+3. Probe **`GameInput.dll` (`GameInputCreate` + `GameInputKindMouse`)** dynamically
+   via `LoadLibraryW` — since the package already has `runFullTrust`, testing
+   whether Xbox Dev Mode exposes USB mice through `GameInput` avoids relying on
+   `CoreWindow` shell allowlisting / identity spoofing.

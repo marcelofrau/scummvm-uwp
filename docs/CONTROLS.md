@@ -85,6 +85,31 @@ ScummVM's desktop key bindings apply unchanged:
 Remap anything under **Global Options → Keymaps** — the mapping lives in
 `scummvm.ini` (`[keymapper]` / per-game sections).
 
+## Physical mouse (Xbox, experimental — PAUSED 2026-12-24)
+
+> **Status: PAUSED.** Kept in the tree as a work-in-progress experiment while
+> focus returns to updating and validating the ScummVM core. Full diagnosis,
+> known bugs and next steps are recorded in `docs/DISCOVERIES.md` §21.
+
+- Bridge implemented in `launcher/ScummVMLauncher/main.cpp` (`MouseInputSink`):
+  `CoreWindow` pointer events (buttons/wheel/absolute fallback) plus
+  `MouseDevice::GetForCurrentView()->MouseMoved` raw deltas, forwarded to
+  `SdlMain.cpp` `RETRO_DEVICE_MOUSE` queries.
+- `SdlMain.cpp` answers `GET_VARIABLE("scummvm_pointer_device")` with `"mouse"`.
+  Confirmed against the bundled core binary: `"mouse"` enables RetroPad +
+  RetroMouse (and does not disable gamepad cursor control).
+- On Xbox, physical mouse events require an allowlisted package identity.
+  Test build: `dist/edge-spoof/scummvm-uwp-edge-spoof.msix` (Name
+  `Microsoft.MicrosoftEdge.ScummVM`, Microsoft publisher string/self-signed
+  `dist/edge-spoof/scummvm-uwp-edge-spoof.cer`, PFN suffix `8wekyb3d8bbwe`).
+  Repack any built MSIX with `scripts/package-edge-spoof.ps1`.
+- Separate Name => separate PFN and `LocalState`; normal ScummVM package and
+  saves/config are untouched. Trust the `.cer` on the console before install.
+- Logs use prefix `[mouse]` in LocalState `scummvm-debug.log`. Initial Xbox
+  tests did not register physical mouse movement; do not resume without first
+  capturing the `[mouse]` lines from `scummvm-debug.log` (see `DISCOVERIES.md`
+  §21).
+
 ## Notes
 
 - Input is delivered via RetroArch's RetroPad → the ScummVM core translates

@@ -1,6 +1,6 @@
 # HANDOFF — ScummVM UWP
 
-Last updated: 2026-10-19. For the next agent/session. Read this +
+Last updated: 2026-12-24. For the next agent/session. Read this +
 `ARCHITECTURE.md` + `IMPLEMENTATION-PLAN.md` (live checklist) + `PORT-PLAN.md` +
 `DISCOVERIES.md` + `FILESYSTEM.md` + `XBOX-TILE-LAUNCH-KILL.md` +
 `patches/scummvm/README.md` first.
@@ -15,16 +15,21 @@ merged to `main`. Root cause, resolution and do-not list:
 (`SdlMain.cpp`, SDL2 + Mesa, `SET_HW_RENDER` accepted); the doc above describes
 the current launch path.
 
-## Latest change (2026-10-19) — core updated to buildbot nightly
+## Latest change (2026-12-24) — core updated to `2026.4.1git` + mouse work paused
 
-`cores/scummvm_libretro.dll` replaced with the libretro buildbot nightly of
-**2026-10-19** (137.296.896 bytes; previous 2026-08-03 binary kept at
-`cores-backup/scummvm_libretro.dll.bak-20260803`, gitignored). Still reports
-`ScummVM 2026.3.1git` → app base unchanged (`2026.3.1`). Full record:
-`DISCOVERIES.md` §19. The new core doubles the emu cothread stack to 1 MB
-(`5f69c64d`), relevant to the tile-kill mechanism — see
-`XBOX-TILE-LAUNCH-KILL.md` §10c. Build produced `2026.3.1.154` (Release +
-Debug). **Not yet verified from the tile.**
+- `cores/scummvm_libretro.dll` updated to libretro buildbot nightly **2026-12-24**
+  (`9ca99835-2026.4.1git`, 152.102.400 bytes; previous 2026-10-19 binary backed
+  up at `cores-backup/scummvm_libretro.dll.bak-20261019`, gitignored).
+- Base version moved `2026.3.1` → **`2026.4.1`**, app bumped to **`2026.4.1.161`**
+  (`version.txt`, `build_counter.txt`, `Package.appxmanifest`).
+- `system/scummvm.zip` updated from buildbot (`2026-12-23`, 80.011.584 bytes,
+  sha256 `E9CD542B...AEE9`, 213 files; themes already include `GameOptions_Misc`).
+- `extern/scummvm` reference checkout updated to `38b68a118` (`origin/master`).
+- **Ready for VS2026 (`v145`) build + Xbox tile verification** (full details:
+  `DISCOVERIES.md` §20).
+- **Physical mouse support (Xbox): PAUSED.** Experimental bridge remains in the
+  working tree (`main.cpp`, `SdlMain.cpp`, `scripts/package-edge-spoof.ps1`);
+  full investigation, known bugs and resume checklist in `DISCOVERIES.md` §21.
 
 ## Where we are
 

@@ -6,14 +6,14 @@ always visible in the app version.
 
 | Component | Version | Source |
 |---|---|---|
-| ScummVM core (libretro buildbot binary) | `2026.3.1git` | `cores/scummvm_libretro.info` → `display_version` |
-| ScummVM base (normalized, `major.minor.patch`) | `2026.3.1` | derived — strip trailing `git` |
-| Core binary build | nightly **2026-10-19**, 137.296.896 bytes | libretro buildbot, windows x86_64 |
-| `extern/scummvm` submodule HEAD | `e833307e` (clean, no tag) | `git -C extern/scummvm rev-parse HEAD` |
-| App (ScummVM UWP) | `2026.3.1.<N>` | `version.txt` / `Package.appxmanifest` (`build_counter.txt` = N) |
-| App build atual | `2026.3.1.154` | último build testado (Release) |
-| Release tag | `v2026.3.1.<N>` | git tag → triggers CI |
-| `system/scummvm.zip` | sha256 `3816fd…943F` (~76 MB) | LFS-tracked — datafiles + patched themes |
+| ScummVM core (libretro buildbot binary) | `2026.4.1git` | `cores/scummvm_libretro.info` → `display_version` |
+| ScummVM base (normalized, `major.minor.patch`) | `2026.4.1` | derived — strip trailing `git` |
+| Core binary build | nightly **2026-12-24**, 152.102.400 bytes (`9ca99835`) | libretro buildbot, windows x86_64 |
+| `extern/scummvm` submodule HEAD | `38b68a118` (clean, detached `origin/master`) | `git -C extern/scummvm rev-parse HEAD` |
+| App (ScummVM UWP) | `2026.4.1.<N>` | `version.txt` / `Package.appxmanifest` (`build_counter.txt` = N) |
+| App build atual | `2026.4.1.161` | build preparado para VS2026 (não testado no Xbox ainda) |
+| Release tag | `v2026.4.1.<N>` | git tag → triggers CI |
+| `system/scummvm.zip` | sha256 `E9CD54…AEE9` (~76,3 MB, buildbot 2026-12-23) | LFS-tracked — datafiles + temas atualizados |
 
 > **Nota:** `extern/retroarch` e `extern/spdlog` são submodules **legados** ainda
 > presentes em `.gitmodules` e no disco, mas referenciados por nenhum código ou

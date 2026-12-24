@@ -19,7 +19,7 @@
     <AppContainerApplication>true</AppContainerApplication>
     <ApplicationType>Windows Store</ApplicationType>
     <WindowsTargetPlatformVersion>10.0.26100.0</WindowsTargetPlatformVersion>
-<WindowsTargetPlatformMinVersion>10.0.17763.0</WindowsTargetPlatformMinVersion>
+    <WindowsTargetPlatformMinVersion>10.0.17763.0</WindowsTargetPlatformMinVersion>
     <ApplicationTypeRevision>10.0</ApplicationTypeRevision>
     <!-- Signing stays OFF in the project (proven CI flow, matches the legacy C# shell):
          MSBuild emits an unsigned package; scripts\package.ps1 signs afterward with
@@ -32,13 +32,15 @@
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'" Label="Configuration">
     <ConfigurationType>Application</ConfigurationType>
     <UseDebugLibraries>true</UseDebugLibraries>
-    <PlatformToolset>v143</PlatformToolset>
+    <PlatformToolset Condition="exists('$(VCTargetsPath)\Platforms\x64\PlatformToolsets\v145\Toolset.props')">v145</PlatformToolset>
+    <PlatformToolset Condition="'$(PlatformToolset)' == ''">v143</PlatformToolset>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration">
     <ConfigurationType>Application</ConfigurationType>
     <UseDebugLibraries>false</UseDebugLibraries>
     <WholeProgramOptimization>true</WholeProgramOptimization>
-    <PlatformToolset>v143</PlatformToolset>
+    <PlatformToolset Condition="exists('$(VCTargetsPath)\Platforms\x64\PlatformToolsets\v145\Toolset.props')">v145</PlatformToolset>
+    <PlatformToolset Condition="'$(PlatformToolset)' == ''">v143</PlatformToolset>
     <UseDotNetNativeToolchain>false</UseDotNetNativeToolchain>
   </PropertyGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
@@ -50,7 +52,6 @@
     <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
   </ImportGroup>
   <PropertyGroup Label="UserMacros" />
-
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
     <Link>
       <AdditionalDependencies>d2d1.lib; d3d11.lib; dxgi.lib; windowscodecs.lib; dwrite.lib; xaudio2.lib; d3dcompiler.lib; SDL2.lib; %(AdditionalDependencies)</AdditionalDependencies>
@@ -79,7 +80,6 @@
       <LanguageStandard>stdcpp17</LanguageStandard>
     </ClCompile>
   </ItemDefinitionGroup>
-
   <ItemGroup>
     <Image Include="Assets\LockScreenLogo.scale-200.png">
       <Link>Assets\LockScreenLogo.scale-200.png</Link>
@@ -109,7 +109,6 @@
       <Link>Assets\Wide310x150Logo.scale-200.png</Link>
     </Image>
   </ItemGroup>
-
   <ItemGroup>
     <Content Include="cores\scummvm_libretro.dll">
       <Link>cores\scummvm_libretro.dll</Link>
@@ -152,7 +151,6 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
   </ItemGroup>
-
   <ItemGroup>
     <ClInclude Include="App.h" />
     <ClInclude Include="ScummVMMain.h" />
@@ -173,7 +171,6 @@
     <ClInclude Include="Content\SdlInput.h" />
     <ClInclude Include="Content\XAudio2Output.h" />
   </ItemGroup>
-
   <ItemGroup>
     <ClCompile Include="App.cpp" />
     <ClCompile Include="ScummVMMain.cpp" />
@@ -264,21 +261,16 @@
     </ClCompile>
     <ClCompile Include="main.cpp" />
   </ItemGroup>
-
   <ItemGroup>
     <AppxManifest Include="Package.appxmanifest">
       <SubType>Designer</SubType>
     </AppxManifest>
   </ItemGroup>
-
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets" />
-
   <!-- AppxPackageVersion drives the package name (AppPackages\ScummVMLauncher_<ver>_x64_Test).
        version.txt is bumped before every build by scripts\build.ps1 -> tools\version.ps1. -->
-  <Target Name="SetAppxPackageVersionFromVersionTxt"
-          BeforeTargets="_CreateAppxPackage;_BuildPackagedApp;_Package"
-          Condition="'$(AppxPackageVersion)' == ''">
+  <Target Name="SetAppxPackageVersionFromVersionTxt" BeforeTargets="_CreateAppxPackage;_BuildPackagedApp;_Package" Condition="'$(AppxPackageVersion)' == ''">
     <ReadLinesFromFile File="$(ProjectDir)..\..\version.txt">
       <Output TaskParameter="Lines" PropertyName="AppxPackageVersion" />
     </ReadLinesFromFile>

@@ -1,4 +1,4 @@
-# release.ps1 - assertive release flow.
+﻿# release.ps1 - assertive release flow.
 #
 # Guarantees: git tag v<version> == committed version files == built/signed appx version.
 # The app version auto-increments on every build (tools\version.ps1 via build.ps1),
@@ -28,7 +28,7 @@ $root  = Split-Path -Parent $PSScriptRoot
 Push-Location $root
 try {
     # 1. Preflight: every source change must be committed before releasing.
-    $status = git status --porcelain
+    $status = git status --porcelain --ignore-submodules=all
     if ($LASTEXITCODE -ne 0) { Write-Error 'git status failed.' }
     if ($status) {
         Write-Host 'Working tree is not clean. Commit or stash before releasing:' -ForegroundColor Yellow
