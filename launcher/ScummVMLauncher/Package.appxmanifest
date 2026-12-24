@@ -9,7 +9,7 @@
   <Identity
     Name="ScummVMLauncher"
     Publisher="CN=Marcelo Frau"
-    Version="2026.4.1.161" />
+    Version="2026.4.1.162" />
 
   <Properties>
     <DisplayName>ScummVM UWP Launcher</DisplayName>
