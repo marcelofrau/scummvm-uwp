@@ -688,6 +688,9 @@ extern "C" bool Bootstrap_Run();
 extern "C" void WinRT_ActivateWindow();
 extern "C" void WinRT_LogMemory(const char* tag);
 extern "C" void WinRT_InitMouseInput();
+extern "C" void WinRT_InitProtocolActivation(char* outPathBuf, size_t outPathBufSize);
+extern "C" bool WinRT_IsForceExitRequested();
+extern "C" void WinRT_ReturnToFrontendOnExit();
 
 // Non-GL boot work: data staging (zip extraction on every new version), data
 // paths and the ~125 MB core DLL load. Runs on a worker thread so the UI
@@ -784,6 +787,13 @@ extern "C" int sdl_main(int argc, char* argv[])
     WinRT_ActivateWindow();
     // CoreWindow pointer + MouseDevice raw-delta events on this UI thread.
     WinRT_InitMouseInput();
+
+    char protocolPath[2048] = {};
+    WinRT_InitProtocolActivation(protocolPath, sizeof(protocolPath));
+    if (WinRT_IsForceExitRequested()) {
+        spdlog::info("[sdl] forceExit requested via protocol");
+        return 0;
+    }
 
     auto bootFuture = std::async(std::launch::async, BootWorker);
     BootTrace(L"boot worker launched");
@@ -950,13 +960,34 @@ extern "C" int sdl_main(int argc, char* argv[])
     BootTrace(L"retro_init done");
     SDL_PumpEvents();
 
-    // Load game (no-game = ScummVM GUI)
-    spdlog::info("[sdl] calling retro_load_game(NULL) for no-game GUI");
-    if (!g_core.load(nullptr)) {
-        spdlog::error("[sdl] retro_load_game FAILED");
+    // Load game (protocol path if provided, else no-game = ScummVM GUI)
+    if (protocolPath[0] != '\0') {
+        retro_game_info info{};
+        info.path = protocolPath;
+        info.data = nullptr;
+        info.size = 0;
+        info.meta = nullptr;
+        spdlog::info("[sdl] calling retro_load_game('{}')", protocolPath);
+        if (g_core.load(&info)) {
+            spdlog::info("[sdl] retro_load_game(protocol) OK");
+            g_core.loaded = true;
+        } else {
+            spdlog::warn("[sdl] retro_load_game(protocol) FAILED — falling back to ScummVM GUI");
+            if (g_core.load(nullptr)) {
+                spdlog::info("[sdl] retro_load_game(NULL) fallback OK");
+                g_core.loaded = true;
+            } else {
+                spdlog::error("[sdl] retro_load_game fallback FAILED");
+            }
+        }
     } else {
-        spdlog::info("[sdl] retro_load_game OK");
-        g_core.loaded = true;
+        spdlog::info("[sdl] calling retro_load_game(NULL) for no-game GUI");
+        if (!g_core.load(nullptr)) {
+            spdlog::error("[sdl] retro_load_game FAILED");
+        } else {
+            spdlog::info("[sdl] retro_load_game OK");
+            g_core.loaded = true;
+        }
     }
     BootTrace(L"retro_load_game done");
     WinRT_LogMemory("after retro_load_game");
@@ -1146,5 +1177,6 @@ extern "C" int sdl_main(int argc, char* argv[])
     if (g_core.window) SDL_DestroyWindow(g_core.window);
     SDL_Quit();
     spdlog::info("[sdl] cleanup done");
+    WinRT_ReturnToFrontendOnExit();
     return 0;
 }
