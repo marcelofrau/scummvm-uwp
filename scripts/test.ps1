@@ -18,25 +18,33 @@ $testDir  = Join-Path $srcDir 'tests'
 $outDir   = Join-Path $repoRoot 'out\tests'
 New-Item -ItemType Directory -Force -Path $outDir | Out-Null
 
-function Find-LlvmTool([string]$name) {
-    $cmd = Get-Command $name -ErrorAction SilentlyContinue
-    if ($cmd) { return $cmd.Source }
+function Find-LlvmDir {
     $candidates = @(
-        "C:\Program Files\LLVM\bin\$name.exe",
-        "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Tools\Llvm\x64\bin\$name.exe",
-        "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Tools\Llvm\x64\bin\$name.exe",
-        "C:\Program Files\Microsoft Visual Studio\18\Community\VC\Tools\Llvm\x64\bin\$name.exe"
+        "C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\Llvm\x64\bin",
+        "C:\Program Files\Microsoft Visual Studio\18\Community\VC\Tools\Llvm\x64\bin",
+        "C:\Program Files\Microsoft Visual Studio\18\BuildTools\VC\Tools\Llvm\x64\bin",
+        "C:\Program Files\LLVM\bin",
+        "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Tools\Llvm\x64\bin",
+        "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Tools\Llvm\x64\bin",
+        "C:\Program Files\Microsoft Visual Studio\2022\BuildTools\VC\Tools\Llvm\x64\bin"
     )
-    foreach ($c in $candidates) {
-        if (Test-Path -LiteralPath $c) { return $c }
+    $cmd = Get-Command 'clang++' -ErrorAction SilentlyContinue
+    if ($cmd) { $candidates += (Split-Path -Parent $cmd.Source) }
+    foreach ($dir in $candidates) {
+        if ($dir -and (Test-Path -LiteralPath (Join-Path $dir 'clang++.exe')) -and
+            (-not $Coverage -or ((Test-Path -LiteralPath (Join-Path $dir 'llvm-profdata.exe')) -and (Test-Path -LiteralPath (Join-Path $dir 'llvm-cov.exe'))))) {
+            return $dir
+        }
     }
-    throw "Required tool '$name' not found in PATH or Visual Studio LLVM directories."
+    throw "Required LLVM toolchain (clang++, llvm-profdata, llvm-cov) not found."
 }
 
-$clang = Find-LlvmTool 'clang++'
+$llvmDir = Find-LlvmDir
+$clang = Join-Path $llvmDir 'clang++.exe'
 $commonFlags = @(
     '-std=c++17', '-UNDEBUG', '-Wall', '-Wextra', '-Wno-unused-function',
     '-D_CRT_SECURE_NO_WARNINGS',
+    '-D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH',
     "-I$srcDir",
     "-I$srcDir\miniz"
 )
@@ -81,8 +89,8 @@ foreach ($t in $tests) {
 
 if ($Coverage) {
     Remove-Item Env:\LLVM_PROFILE_FILE -ErrorAction SilentlyContinue
-    $llvmProfdata = Find-LlvmTool 'llvm-profdata'
-    $llvmCov      = Find-LlvmTool 'llvm-cov'
+    $llvmProfdata = Join-Path $llvmDir 'llvm-profdata.exe'
+    $llvmCov      = Join-Path $llvmDir 'llvm-cov.exe'
     $profdata     = Join-Path $outDir 'scummvm-tests.profdata'
     & $llvmProfdata merge -sparse @profraws -o $profdata
     if ($LASTEXITCODE -ne 0) { throw 'llvm-profdata merge failed' }
