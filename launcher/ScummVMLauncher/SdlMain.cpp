@@ -20,6 +20,8 @@
 
 #include "libretro.h"
 #include "LogHelper.h"
+#include "AudioRing.h"
+#include "FrontendLogic.h"
 
 // ─── XAudio2 ring buffer ────────────────────────────────────────────────
 static const int XA2_RING_FRAMES = 8192;
@@ -30,10 +32,7 @@ struct Xa2Voice : IXAudio2VoiceCallback
 {
     IXAudio2SourceVoice* voice = nullptr;
     CRITICAL_SECTION cs{};
-    std::vector<int16_t> ring;
-    size_t writePos = 0;
-    size_t count = 0;
-    size_t capacity = 0;
+    scummvm_uwp::AudioRingBuffer ringBuf;
 
     // Submit buffer pool: XAudio2 does NOT copy pAudioData on submit — the
     // memory must stay valid until OnBufferEnd. One shared buffer gets
@@ -46,8 +45,7 @@ struct Xa2Voice : IXAudio2VoiceCallback
     void Init(IXAudio2* xa2, int rate)
     {
         InitializeCriticalSection(&cs);
-        capacity = XA2_RING_FRAMES * 2;
-        ring.resize(capacity);
+        ringBuf.Init(XA2_RING_FRAMES);
         for (int i = 0; i < XA2_SUBMIT_BUFS; i++)
             submitBufs[i].resize(XA2_MAX_SUBMIT * 2);
 
@@ -66,26 +64,15 @@ struct Xa2Voice : IXAudio2VoiceCallback
 
     void Push(const int16_t* data, size_t frames)
     {
-        size_t samples = frames * 2;
         EnterCriticalSection(&cs);
-        if (count + samples > capacity) { LeaveCriticalSection(&cs); return; }
-        for (size_t i = 0; i < samples; i++)
-            ring[(writePos + i) % capacity] = data[i];
-        writePos = (writePos + samples) % capacity;
-        count += samples;
+        ringBuf.Push(data, frames);
         LeaveCriticalSection(&cs);
     }
 
     size_t Pull(int16_t* dst, size_t maxFrames)
     {
         EnterCriticalSection(&cs);
-        size_t availFrames = count / 2;
-        size_t frames = (availFrames < maxFrames) ? availFrames : maxFrames;
-        size_t samples = frames * 2;
-        size_t tail = (writePos + capacity - count) % capacity;
-        for (size_t i = 0; i < samples; i++)
-            dst[i] = ring[(tail + i) % capacity];
-        count -= samples;
+        size_t frames = ringBuf.Pull(dst, maxFrames);
         LeaveCriticalSection(&cs);
         return frames;
     }
@@ -350,33 +337,13 @@ static bool retro_env(unsigned cmd, void* data)
     {
         auto var = (retro_variable*)data;
         if (!var || !var->key) return false;
-        std::string key = var->key;
-        // Physical mouse bridge feeds RETRO_DEVICE_MOUSE; core default
-        // "cursor" ignores it (RetroPad only).
-        if (key == "scummvm_pointer_device") {
-            var->value = "mouse";
-            spdlog::info("[sdl] GET_VARIABLE {} = mouse (physical mouse bridge)", key);
-            return true;
+        var->value = scummvm_uwp::ResolveCoreOption(g_coreOptions, var->key);
+        if (var->value) {
+            if (g_coreOptions.size() <= 30)
+                spdlog::info("[sdl] GET_VARIABLE {} = {}", var->key, var->value);
+        } else {
+            spdlog::warn("[sdl] GET_VARIABLE {} = NULL (unknown)", var->key);
         }
-        // Check stored core options first
-        auto it = g_coreOptions.find(key);
-        if (it != g_coreOptions.end()) {
-            var->value = it->second.c_str();
-            if (g_coreOptions.size() <= 30) // log first boot's options
-                spdlog::info("[sdl] GET_VARIABLE {} = {} (stored)", key, var->value);
-            return true;
-        }
-        if (key == "scummvm_video_hw_acceleration") {
-            var->value = "enabled";
-            spdlog::info("[sdl] GET_VARIABLE {} = enabled (GL)", key);
-            return true;
-        }
-        if (key == "scummvm_gui_aspect_ratio") {
-            var->value = "1";
-            return true;
-        }
-        spdlog::warn("[sdl] GET_VARIABLE {} = NULL (unknown)", key);
-        var->value = nullptr;
         return true;
     }
     case RETRO_ENVIRONMENT_SET_VARIABLES:
@@ -541,13 +508,9 @@ static void retro_video_cb(const void* data, unsigned w, unsigned h, size_t pitc
                 }
 
                 // Compute aspect-corrected destination rect (letterbox/pillarbox, centered).
-                float aspect = g_core.geomAspect > 0.f
-                    ? g_core.geomAspect
-                    : (w > 0 && h > 0) ? (float)w / (float)h : 16.f / 9.f;
-                int dstW = winW, dstH = (int)((float)winW / aspect);
-                if (dstH > winH) { dstH = winH; dstW = (int)((float)winH * aspect); }
-                int dstX = (winW - dstW) / 2;
-                int dstY = (winH - dstH) / 2;
+                float aspect = scummvm_uwp::ResolveGeometryAspect(w, h, g_core.geomAspect);
+                auto dst = scummvm_uwp::ComputeBlitRect(winW, winH, w, h, g_core.geomAspect);
+                int dstX = dst.x, dstY = dst.y, dstW = dst.w, dstH = dst.h;
 
                 if (s_frameCount <= 5) {
                     spdlog::info("[sdl] blit FBO {} → screen {}x{} (src {}x{}) dst {}x{} at {}x{} aspect={:.4f}",
@@ -1049,8 +1012,8 @@ extern "C" int sdl_main(int argc, char* argv[])
         // Poll triggers → L2/R2
         int16_t lt = SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_TRIGGERLEFT);
         int16_t rt = SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_TRIGGERRIGHT);
-        g_core.joypadState[RETRO_DEVICE_ID_JOYPAD_L2].store(lt > 8192);
-        g_core.joypadState[RETRO_DEVICE_ID_JOYPAD_R2].store(rt > 8192);
+        g_core.joypadState[RETRO_DEVICE_ID_JOYPAD_L2].store(scummvm_uwp::TriggerPressed(lt));
+        g_core.joypadState[RETRO_DEVICE_ID_JOYPAD_R2].store(scummvm_uwp::TriggerPressed(rt));
 
         // Poll analog sticks — RAW values (no frontend deadzone).
         // The core applies its own deadzone via retro_setting_get_analog_deadzone().
@@ -1065,10 +1028,10 @@ extern "C" int sdl_main(int argc, char* argv[])
         int16_t rawLY = SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_LEFTY);
         int16_t rawRX = SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_RIGHTX);
         int16_t rawRY = SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_RIGHTY);
-        g_core.analogState[0].store(rawLX < -32767 ? -32767 : rawLX);
-        g_core.analogState[1].store(rawLY < -32767 ? -32767 : rawLY);
-        g_core.analogState[2].store(rawRX < -32767 ? -32767 : rawRX);
-        g_core.analogState[3].store(rawRY < -32767 ? -32767 : rawRY);
+        g_core.analogState[0].store(scummvm_uwp::ClampAnalogAxis(rawLX));
+        g_core.analogState[1].store(scummvm_uwp::ClampAnalogAxis(rawLY));
+        g_core.analogState[2].store(scummvm_uwp::ClampAnalogAxis(rawRX));
+        g_core.analogState[3].store(scummvm_uwp::ClampAnalogAxis(rawRY));
     };
 
     // Main loop
