@@ -1,10 +1,18 @@
 # HANDOFF — ScummVM UWP
 
-Last updated: 2026-12-24. For the next agent/session. Read this +
+Last updated: 2027-01-01. For the next agent/session. Read this +
 `ARCHITECTURE.md` + `IMPLEMENTATION-PLAN.md` (live checklist) + `PORT-PLAN.md` +
 `DISCOVERIES.md` + `FILESYSTEM.md` + `XBOX-TILE-LAUNCH-KILL.md` +
 `patches/scummvm/README.md` first.
 Conversation language: Portuguese. Docs: English (execution notes may be PT).
+
+## Next release milestone — `scummvm:` URI activation
+
+- Protocol support is already implemented in commit `3ebc25d` (`feat(uwp): add URI protocol activation support (scummvm:)`) after the published `v2026.4.1.162` release.
+- The package registers `scummvm:`. Host tests cover command parsing and `launchOnExit` URI validation; the implementation receives `cmd`, `launchOnExit`, and `forceExit` activation parameters.
+- **Do not claim end-to-end Xbox protocol validation until the user tests it from the installed tile.** The parser/host tests alone prove only the pure parsing/lifecycle logic, not Device Portal/LaunchPass URL construction or warm activation in the packaged app.
+- Before the next release, read `docs/URI_PROTOCOL.md`, install the candidate package, then test: cold `cmd` launch, URL-encoded path with spaces, `launchOnExit` return, `forceExit`, and one warm activation with an already running game.
+- Add the feature and its verified test outcome to the next release notes. If warm activation is intentionally unsupported or limited by the ScummVM core GUI, document that explicitly rather than presenting it as universal game switching.
 
 ## ✅ Resolved blocker (2026-10-19)
 

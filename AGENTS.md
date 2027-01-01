@@ -4,8 +4,9 @@
 - Um único appx: `ScummVMLauncher.exe` (C++/CoreWindow) É o frontend libretro
   (render D2D/D3D11, áudio XAudio2, input gamepad, VFS FromApp). Carrega o core
   oficial `cores\scummvm_libretro.dll` via `LoadLibrary` + `GetProcAddress` e
-  roda `retro_load_game(NULL)` → GUI do ScummVM na tela. Sem RetroArch, sem
-  segundo app, sem protocolos. Detalhes: `docs/ARCHITECTURE.md`, checklist
+  roda `retro_load_game(NULL)` → GUI do ScummVM na tela. Sem RetroArch e sem
+  segundo app. O protocolo próprio `scummvm:` é registrado para frontends.
+  Detalhes: `docs/ARCHITECTURE.md`, checklist
   vivo em `docs/IMPLEMENTATION-PLAN.md`.
 - Manifest declara `runFullTrust` + `broadFileSystemAccess` (essenciais): o
   fopen/StdioStream do core funciona em processo; a VFS FromApp
@@ -29,12 +30,16 @@
   `1e4cf179-f3c2-404f-b9f3-cb2070a5aad8`, v1.22.2.0).
 - ScummVM deve COEXISTIR com ele. NÃO desinstalar, atualizar, substituir ou
   tocar em qualquer instalação existente de RetroArch.
-- Nosso app NÃO registra protocolo algum (nem `scummvm-core:`, nem
-  `retroarch:`) — não existe colisão.
+- Nosso app NÃO registra `scummvm-core:` nem `retroarch:`. A partir de `3ebc25d`,
+  registra apenas o protocolo próprio `scummvm:`; a feature ainda aguarda teste
+  end-to-end no Xbox.
 - LocalState é scoped por package (148433a7 vs 1e4cf179) — nunca escrever no do
   RetroArch.
 - `extern/retroarch` submodule é legado do shell antigo — remover na Fase 3
   (não é referência de código).
+- A partir de `3ebc25d`, o pacote registra o protocolo próprio `scummvm:`. Consulte
+  `docs/URI_PROTOCOL.md`; a feature ainda exige validação end-to-end em Xbox antes
+  de entrar em uma release. Ativação quente não encaminha `cmd` ao ScummVM no estado atual.
 
 ## Deploy Xbox (WDP) — manual via Device Portal
 - `scripts/deploy-xbox.ps1` foi REMOVIDO (não funcionava). Deploy é manual pela
