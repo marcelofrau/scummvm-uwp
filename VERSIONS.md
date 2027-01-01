@@ -11,9 +11,10 @@ always visible in the app version.
 | Core binary build | nightly **2026-12-24**, 152.102.400 bytes (`9ca99835`) | libretro buildbot, windows x86_64 |
 | `extern/scummvm` submodule HEAD | `38b68a118` (clean, detached `origin/master`) | `git -C extern/scummvm rev-parse HEAD` |
 | App (ScummVM UWP) | `2026.4.1.<N>` | `version.txt` / `Package.appxmanifest` (`build_counter.txt` = N) |
-| App build atual | `2026.4.1.161` | build preparado para VS2026 (não testado no Xbox ainda) |
+| App build atual | `2026.4.1.167` | buildado, instalado e validado no Xbox Series X |
 | Release tag | `v2026.4.1.<N>` | git tag → triggers CI |
 | `system/scummvm.zip` | sha256 `E9CD54…AEE9` (~76,3 MB, buildbot 2026-12-23) | LFS-tracked — datafiles + temas atualizados |
+| `cores/scummvm_libretro.dll` | 152.102.400 bytes, nightly 2026-12-24 (`9ca99835`) | LFS-tracked — binário exato enviado na release |
 
 > **Nota:** `extern/retroarch` e `extern/spdlog` são submodules **legados** ainda
 > presentes em `.gitmodules` e no disco, mas referenciados por nenhum código ou
@@ -45,7 +46,8 @@ recorded as a provenance comment at the top of `cores/scummvm_libretro.info`.
    (`nightly/windows/x86_64/latest/scummvm_libretro.dll.zip`). Keep the previous
    binary as `cores-backup/scummvm_libretro.dll.bak-<date>` for rollback.
 2. Update the provenance comment at the top of `cores/scummvm_libretro.info`
-   (retrieval date, byte size, reported version).
+   (retrieval date, byte size, reported version), then commit the DLL through
+   Git LFS so releases remain reproducible.
 3. The `display_version` in `.info` becomes the new app base automatically — but
    note it only changes when the upstream line changes (e.g. `2026.3.1git` →
    `2026.4.1git`), **not** per nightly. See "Why the build date never shows"

@@ -19,10 +19,6 @@ jobs:
           fetch-depth: 0
           lfs: true
 
-      - name: Fetch runtime payload (RetroArch shell + ScummVM core)
-        shell: pwsh
-        run: ./scripts/fetch-payload.ps1 -ForkTag 08-10-2026
-
       - name: Setup MSBuild
         uses: microsoft/setup-msbuild@v2
 
@@ -71,7 +67,7 @@ jobs:
           $ver = "${{ steps.version.outputs.version }}"
           # version.ps1 bumped the version during Build; verify against AppPackages output
           $pkgRoot = "launcher\ScummVMLauncher\AppPackages"
-          $dir = Get-ChildItem $pkgRoot -Directory |
+          $dir = Get-ChildItem $pkgRoot -Directory -Recurse |
             Where-Object { $_.Name -match 'ScummVMLauncher_(\d+\.\d+\.\d+\.\d+)_x64_Test' } |
             Sort-Object LastWriteTime -Descending | Select-Object -First 1
           if ($dir -and $dir.Name -match '(\d+\.\d+\.\d+\.\d+)') {

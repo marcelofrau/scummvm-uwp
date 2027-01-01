@@ -70,18 +70,37 @@ if ($PackagePath) {
     if (-not (Test-Path -LiteralPath $PackagePath)) { throw "Package not found: $PackagePath" }
     $msix = Get-Item -LiteralPath $PackagePath
 } else {
-    $pkgRoot = Join-Path $root 'launcher\ScummVMLauncher\AppPackages'
-    if (-not (Test-Path $pkgRoot)) { throw "No AppPackages/ folder found; run scripts/package.ps1 -Configuration $Configuration first." }
-    $suffix = if ($Configuration -eq 'Debug') { '_Debug' } else { '' }
-    $msix = Get-ChildItem $pkgRoot -Recurse -Filter "${pkgName}_*_x64${suffix}.msix" |
-        Sort-Object LastWriteTime -Descending | Select-Object -First 1
-    if (-not $msix) {
-        $msix = Get-ChildItem $pkgRoot -Recurse -Filter "${pkgName}_*_x64*.msix" |
-            Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    # package.ps1 signs the generated package and copies it to dist\ScummVM.appx.
+    # Prefer that deployable artifact; the MSIX files under AppPackages are raw
+    # MSBuild outputs and may not be accepted by the Xbox deployment service.
+    $signedPackage = Join-Path $root 'dist\ScummVM.appx'
+    if (Test-Path -LiteralPath $signedPackage) {
+        $msix = Get-Item -LiteralPath $signedPackage
+        Write-Host "Using signed package: $($msix.FullName)" -ForegroundColor DarkGray
+    } else {
+        throw "Signed package not found: $signedPackage. Run scripts/package.ps1 -Configuration $Configuration first."
     }
-    if (-not $msix) {
-        throw "No ${pkgName}_*_x64.msix found under $pkgRoot; run scripts/package.ps1 -Configuration $Configuration first."
+}
+
+# Fail locally if packaging omitted an essential file. Xbox Device Portal errors
+# otherwise tend to surface as a generic splash/startup failure.
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$packageZip = [IO.Compression.ZipFile]::OpenRead($msix.FullName)
+try {
+    $requiredEntries = @(
+        'AppxManifest.xml',
+        'ScummVMLauncher.exe',
+        'cores/scummvm_libretro.dll',
+        'system/scummvm.zip',
+        'Assets/SplashScreen.scale-200.png',
+        'SDL2.dll',
+        'opengl32.dll'
+    )
+    foreach ($entry in $requiredEntries) {
+        if (-not $packageZip.GetEntry($entry)) { throw "Deploy package is incomplete; missing $entry from $($msix.FullName)." }
     }
+} finally {
+    $packageZip.Dispose()
 }
 
 $base = "https://${XboxIp}:${PortalPort}"
@@ -151,8 +170,17 @@ function Wait-DeployState {
 }
 
 # 1. Install x64 framework dependencies sequentially before the main MSIX.
+# package.ps1 copies the signed app to dist/, while generated dependencies remain
+# beside the raw package under AppPackages.
 $depsDir = Join-Path $msix.Directory.FullName 'Dependencies\x64'
-if (Test-Path $depsDir) {
+if (-not (Test-Path $depsDir)) {
+    $appPackages = Join-Path $root 'launcher\ScummVMLauncher\AppPackages'
+    $depsDir = Get-ChildItem $appPackages -Recurse -Directory -Filter x64 -ErrorAction SilentlyContinue |
+        Where-Object { $_.Parent.Name -eq 'Dependencies' } |
+        Sort-Object LastWriteTime -Descending |
+        Select-Object -First 1 -ExpandProperty FullName
+}
+if ($depsDir -and (Test-Path $depsDir)) {
     $deps = @(Get-ChildItem $depsDir -Filter '*.appx' | Sort-Object Name)
     foreach ($dep in $deps) {
         Write-Host "Ensuring dependency: $($dep.Name) ..." -ForegroundColor DarkGray

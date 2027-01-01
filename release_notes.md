@@ -10,8 +10,9 @@ full gamepad support.
 
 ScummVM UWP Launcher is a **single standalone UWP app** with its own libretro
 frontend (SDL2 + Mesa OpenGL/D3D12 + XAudio2) loading the official ScummVM
-libretro core directly — no RetroArch dependency, no protocol handoff, and full
-coexistence with any existing RetroArch installation on your Xbox.
+libretro core directly — no RetroArch dependency and full coexistence with any
+existing RetroArch installation on your Xbox. The app registers its own
+`scummvm:` URI protocol for compatible launchers and frontends.
 
 ## What's New
 
@@ -32,6 +33,9 @@ coexistence with any existing RetroArch installation on your Xbox.
   Select virtual keyboard, Start ScummVM GUI).
 - **Clean quit to dashboard** — exiting ScummVM returns straight to the Xbox
   dashboard.
+- **`scummvm:` URI activation** — compatible frontends can launch a game or
+  ScummVM target with `cmd`, optionally return through `launchOnExit`, and
+  request termination with `forceExit`. Warm game switching is not yet supported.
 - **Automatic version sync** — app version tracks the shipped core's
   `display_version` (`2026.4.1.<build>`).
 
@@ -74,7 +78,10 @@ Full reference and cursor options: [docs/CONTROLS.md](docs/CONTROLS.md).
 - **x64 only** — ARM/ARM64/x86 not supported (Xbox Series is x64).
 - Save / load via ScummVM's own save system (persisted in `LocalState\saves`).
 - Fully coexists with a real RetroArch install on the same Xbox (separate
-  package identity and `LocalState`, no protocol registration).
+  package identity and `LocalState`). Only this app's `scummvm:` protocol is
+  registered; no `retroarch:` or `scummvm-core:` protocol is registered.
+- Protocol cold launch is covered, but warm activation does not yet switch to a
+  second `cmd` target while a game is already running.
 - Physical USB mouse support on Xbox is currently paused / experimental (see
   `docs/DISCOVERIES.md` §21).
 
